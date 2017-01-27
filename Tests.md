@@ -31,19 +31,24 @@ Output data will always depend on input data, so ideally we would have some stan
 ### Rest API
 The pipeline should have configurations for the Rest API as normal, however the Rest API and its underlying database should be set up from scratch each time the tests are run. We recommend using Docker images.
 
-#### Docker images
-Our first image is for the Rest API's NoSQL database. This is simply the official `mongo` image set up with some test data. The test data should contain the correct run elements marked as 'useable', so that the demultiplexing pipeline can pick up the 'run' test data.
+#### Docker
+We have a Docker image containing a database/Rest API stack. The steps involved in building it include:
+- extend the `centos:centos7` base image
+- download and extract a MongoDB binary
+- download and compile a Python interpreter
+- download the Rest API from version control
+- configure the Rest API with an apiuser
+- download and compile Postgres (this is to allow one of the Rest API's dependencies to set up cleanly, and is otherwise unused)
+- import a Rest API config file
+- run mongod and the Rest API in parallel
 
-The Rest API itself is a little more elaborate. It sets up a Python interpreter and a configured instance of EdinburghGenomics/Reporting-App with an apiuser and port 4999 exposed.
+The image can now be run:
 
-These two images should be run on the same Docker network so the Rest API can access the database:
-    $ docker run -d --name egcg-staging-database --net=analysis_driver_integration integration_test_database
-    $ docker run -d --name egcg-reporting-app --net=analysis_driver_integration egcg_reporting_app
+    $ docker run -d --name egcg-reporting-app egcg_reporting_app
 
-The Rest API image relies on the database container having the name 'egcg-staging-database'. It is advisable to have determined names for the containers in any case so they can be stopped and removed after the tests have been run.
+One final detail is to find the container's IP address (this cannot be determined before running the image):
 
-One final detail is to find the IP address of the Rest API container (this cannot be determined before running the image):
-    $ docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' <rest_api_container_id>
+    $ docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' egcg-reporting-app
 
 This should return the container's IP address, which should be used as the Rest API's hostname in the pipeline config file.
 
@@ -73,6 +78,7 @@ The integration test's running environment is now ready. Firstly, there should b
 For more information on writing the config, see references to `integration_cfg` in Analysis-Driver/integration_tests/integration_test.py.
 
 With the above Docker containers running, the tests can now be run with:
+
     PYTHONPATH=path/to/Analysis-Driver ANALYSISDRIVERCONFIG=path/to/analysisdriver.yaml INTEGRATIONCONFIG=path/to/integration_test.yaml path/to/python Analysis-Driver/integration_tests/integration_test.py
 
 This will patch the pipeline's Lims component, run each test function, check for expected output data, and produce an email report:
