@@ -3,11 +3,11 @@ This project has two test suites: unit tests and integration tests.
 ## Unit tests
 These are located in `Analysis-Driver/tests`, and are run using Pytest:
 
-    $ path/to/python_env/bin/pip install -r Analysis-Driver/requirements.txt
-    $ path/to/python_env/bin/py.test Analysis-Driver/tests
+    $ path/to/python/bin/pip install -r Analysis-Driver/requirements.txt
+    $ path/to/python/bin/py.test Analysis-Driver/tests
 
 ## Integration tests
-These are end-to-end tests where the pipeline is run on test input data and observed outputs are compared with expected values. These are also run via Pytest, however some additional infrastructure needs to be set up as well.
+These are end-to-end tests where the pipeline is run on test input data and observed outputs are compared with expected values. These are also run through the Pytest runner, however some additional infrastructure needs to be set up as well.
 
 ### Testing environment
 This should be identical to setting up a production environment, with the exception of the Lims. This should include:
@@ -15,7 +15,7 @@ This should be identical to setting up a production environment, with the except
 - any desired logging and notifications
 - configurations for executor, Fastq-Filterer, ncbi_cache and pipeline QC
 - locations of third-party software dependencies
-- reference genomes
+- reference data
 
 For more information, see Analysis-Driver/etc/example_analysisdriver.yaml
 
@@ -25,35 +25,15 @@ No Lims or relevant configurations are required because the integration tests pa
 Output data will always depend on input data, so ideally we would have some standard input data for these tests. Unfortunately, our test data is too big to publish (even our trimmed-down run input data is over 6Gb). To generate test data, we recommend the following:
 
 - take a BCL dataset from a HiSeqX run and trim it down to contain only the first tile for each cycle/lane (see [this gist](https://gist.github.com/mwhamgenomics/5f4d843e01a8b3d119b24d5089e64cc0))
-- run the pipeline's demultiplexing on this data to generate fastqs, which can then be used as input data for the pipeline's sample processing
-
+- run the pipeline's demultiplexing component on this data to generate fastqs
+- ensure that project, sample and run IDs in sample sheets and directory names match what the integration tests expect
 
 ### Rest API
-The pipeline should have configurations for the Rest API as normal, however the Rest API and its underlying database should be set up from scratch each time the tests are run. We recommend using Docker images.
+As with running in testing/production, the integration test requires an instance of our [Rest API](http://github.com/EdinburghGenomics/Reporting-App). However, since the Rest API is Dockerised, the tests simply need to be able to set up a Docker container. To make this possible, simply build the image on your system with the name `egcg_reporting_app`. The integration test defines `setUp` and `tearDown` methods which set up a Docker container, find its local IP address, patch `egcg_core.rest_communication` accordingly, and after the test, stop and remove the container.
 
-#### Docker
-We have a Docker image containing a database/Rest API stack. The steps involved in building it include:
-- extend the `centos:centos7` base image
-- download and extract a MongoDB binary
-- download and compile a Python interpreter
-- download the Rest API from version control
-- configure the Rest API with an apiuser
-- download and compile Postgres (this is to allow one of the Rest API's dependencies to set up cleanly, and is otherwise unused)
-- import a Rest API config file
-- run mongod and the Rest API in parallel
 
-The image can now be run:
-
-    $ docker run -d --name egcg-reporting-app egcg_reporting_app
-
-One final detail is to find the container's IP address (this cannot be determined before running the image):
-
-    $ docker inspect --format='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' egcg-reporting-app
-
-This should return the container's IP address, which should be used as the Rest API's hostname in the pipeline config file.
-
-### Running the integration test
-The integration test's running environment is now ready. Firstly, there should be a config file containing a notification config and some expected output data:
+### Configuring the integration test
+Now that the test's running environment is ready, we just need to configure the test itself with what data it should expect and how to notify its results:
 
     # integration_test.yaml
     notification:
@@ -77,11 +57,11 @@ The integration test's running environment is now ready. Firstly, there should b
 
 For more information on writing the config, see references to `integration_cfg` in Analysis-Driver/integration_tests/integration_test.py.
 
-With the above Docker containers running, the tests can now be run with:
+The tests can now be run with:
 
     PYTHONPATH=path/to/Analysis-Driver ANALYSISDRIVERCONFIG=path/to/analysisdriver.yaml INTEGRATIONCONFIG=path/to/integration_test.yaml path/to/python Analysis-Driver/integration_tests/integration_test.py
 
-This will patch the pipeline's Lims component, run each test function, check for expected output data, and produce an email report:
+This will now patch the pipeline's Lims component, run each test, check for expected output data, and produce an email report:
 
     Analysis Driver integration test
 
@@ -91,11 +71,11 @@ This will patch the pipeline's Lims component, run each test function, check for
     rootdir: integration_tests, inifile: 
     collected 2 items
 
-    Analysis-Driver/integration_tests/integration_test.py ..
+    Analysis-Driver/integration_tests/integration_test.py ....
 
-    ========================= 2 passed in 13356.41 seconds =========================
+    ========================= 4 passed in 13356.41 seconds =========================
 
 
 ### Future developments
-- The steps involved in setting up the integration tests are complicated, but can be automated further. We have our own scripts for setting up tests, and intend to push these to the repository.
-- Not all of the pipeline is yet tested, and we intend to add to the integration tests in the future.
+- We should make project, sample and run IDs configurable
+- We should also be able to configure the name of the Docker container (currently hard-coded to `egcg_reporting_app`)
